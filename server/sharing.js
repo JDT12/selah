@@ -11,7 +11,8 @@ import { deviceName } from './auth.js';
 import { htmlToText, sanitizeNoteHtml } from './html.js';
 import { snapshot, turnSnapshot } from './links.js';
 import { methodOfNote } from './methods.js';
-import { itemsOf } from './studies.js';
+import { chaptersOf, itemsOf, studyRow } from './studies.js';
+import { coursePayload } from './courses.js';
 import { importPackage } from './notepack.js';
 import { pushToAll } from './push.js';
 
@@ -145,7 +146,10 @@ function notesOf(share) {
     seen.add(id);
     out.push({ ...n, grp });
   };
-  for (const it of itemsOf(share.ref_id)) add(it.note_id ?? it.noteId, it.title);
+  for (const it of itemsOf(share.ref_id)) {
+    add(it.note_id ?? it.noteId, it.title);
+    if (it.data?.study_note) add(it.data.study_note, it.title); // a course week's Bible study
+  }
   for (const r of db.prepare("SELECT note_id FROM study_notes WHERE study_id = ? AND role = 'chapter' ORDER BY position, added_at").all(share.ref_id)) add(r.note_id, 'Chapters');
   for (const r of db.prepare("SELECT note_id FROM study_notes WHERE study_id = ? AND role != 'chapter' ORDER BY added_at").all(share.ref_id)) add(r.note_id, 'Notes');
   return out;
@@ -165,6 +169,47 @@ function workOf(noteId) {
   return { type: m.workflow, method: m.method ?? null, passage };
 }
 
+/**
+ * 14.5.1: the project as its Desk page shows it (schedule and progress; a writing project's chapters; a course's
+ * weeks, aims and lessons; a class's grade), so the people it's shared with see that page, not only its notes. Notes
+ * are named by their keys in the share, and only notes in the share are linked. Nothing private to the owner's Selah
+ * goes (task and notebook ids, a class's calendar feed, attachments outside the notes).
+ */
+function projectView(studyId, notes) {
+  const s = db.prepare('SELECT * FROM studies WHERE id = ?').get(studyId);
+  if (!s) return null;
+  const keys = new Set(notes.map((n) => n.id));
+  const link = (id) => (id && keys.has(Number(id)) ? Number(id) : null);
+  const row = studyRow(s);
+  const data = row.data ?? {};
+  const view = {
+    kind: s.kind, status: s.status, color: s.color ?? 'blue', startDate: s.start_date ?? null, targetDate: s.target_date ?? null,
+    progress: { total: row.progress.total, done: row.progress.done, behind: row.progress.behind, perWeek: row.progress.perWeek },
+    items: itemsOf(s.id).map((i) => ({
+      id: i.id, kind: i.kind, title: i.title, ref: i.ref ?? '', date: i.date ?? null, done: !!i.done, week: i.data?.week ?? null,
+      part: i.data?.part ?? null, recap: !!i.data?.recap, key: link(i.note_id), study: !!i.bible_study,
+    })),
+    notes: db.prepare(`SELECT n.id, n.title, sn.role, substr(n.text, 1, 160) AS snippet FROM study_notes sn JOIN notes n ON n.id = sn.note_id
+      WHERE sn.study_id = ? AND sn.role != 'chapter' AND n.deleted_at IS NULL ORDER BY n.created_at`).all(s.id)
+      .filter((n) => link(n.id)).map((n) => ({ key: n.id, title: n.title, role: n.role, snippet: n.snippet ?? '' })),
+  };
+  if (s.kind === 'writing') {
+    view.chapters = chaptersOf(s.id).map((c) => ({ key: link(c.id), title: c.title, status: c.status, words: c.words, goal: c.goal ?? null, matter: c.matter ?? null }));
+    view.goal = data.goal ?? null;
+  }
+  if (s.kind === 'class' && row.grade) view.grade = row.grade;
+  if (data.course) {
+    const c = coursePayload(s.id);
+    view.course = { type: c.course.type, topic: c.course.topic ?? '', classDay: c.course.classDay ?? null, classTime: c.course.classTime ?? null, aims: c.course.aims, minutes: c.classMinutes };
+    view.weeks = c.weeks.map((w) => ({
+      week: w.week, title: w.title, ref: w.ref ?? '', date: w.date ?? null, done: !!w.done, recap: w.recap,
+      study: w.study && link(w.study.note_id) ? { key: w.study.note_id, title: w.study.title, keeper: w.study.keeper } : null,
+      lesson: w.lesson && link(w.lesson.note_id) ? { key: w.lesson.note_id, title: w.lesson.title, big: w.lesson.big, took: w.lesson.took, complete: w.lesson.complete, minutes: w.lesson.minutes } : null,
+    }));
+  }
+  return view;
+}
+
 const people = (id) => db.prepare('SELECT slug FROM share_people WHERE share_id = ? ORDER BY slug').all(id).map((r) => r.slug);
 const peopleRoles = (id) => db.prepare('SELECT slug, role FROM share_people WHERE share_id = ? ORDER BY slug').all(id);
 const shareOf = (id) => db.prepare('SELECT * FROM shares_out WHERE id = ?').get(id);
@@ -172,7 +217,7 @@ const shareOf = (id) => db.prepare('SELECT * FROM shares_out WHERE id = ?').get(
 /** What the snapshot depends on: when it differs from the last one the hub took, a new snapshot goes. */
 function signature(share, notes) {
   const title = refTitle(share.kind, share.ref_id) ?? share.title;
-  const study = share.kind === 'study' ? db.prepare('SELECT updated_at FROM studies WHERE id = ?').get(share.ref_id)?.updated_at : null;
+  const study = share.kind === 'study' ? [db.prepare('SELECT updated_at FROM studies WHERE id = ?').get(share.ref_id)?.updated_at, projectView(share.ref_id, notes)] : null;
   return crypto.createHash('sha1').update(JSON.stringify([title, study, share.allow_copy, share.allow_comments, peopleRoles(share.id),
     notes.map((n) => [n.id, n.updated_at, n.grp])])).digest('hex');
 }
@@ -199,7 +244,7 @@ function sendSnapshot(share, notes = notesOf(share)) {
     let project = null;
     if (share.kind === 'study') {
       const s = db.prepare('SELECT kind, description FROM studies WHERE id = ?').get(share.ref_id);
-      project = s ? { kind: s.kind, description: clip(s.description, 2000) } : null;
+      project = s ? { kind: s.kind, description: clip(s.description, 2000), view: projectView(share.ref_id, notes) } : null;
     }
     const r = await hub('PUT', `/v1/shares/${share.id}`, {
       kind: share.kind, title, project, allowCopy: !!share.allow_copy, allowComments: !!share.allow_comments, people: peopleRoles(share.id), notes: list,

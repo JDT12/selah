@@ -48,6 +48,7 @@ const SLUG = /^[a-z][a-z0-9-]{1,30}[a-z0-9]$/;
 const STORAGE = /^[\w.-]{1,200}$/;
 const KINDS = ['note', 'notebook', 'study'];
 const MAX_NOTES = 500;
+const MAX_VIEW = 1024 * 1024; // a project's Desk page (14.5.1), as JSON
 const MAX_FILE = Number(process.env.NOTEAPP_HUB_MAX_FILE || 1024 * 1024 * 1024);
 const uid = () => crypto.randomBytes(16).toString('hex');
 
@@ -166,7 +167,10 @@ function saveShare(me, id, b) {
   const rolesBefore = new Map(before.map((p) => [p, roleOf(p, id)]));
   let visible = !old;
   tx(() => {
-    const project = b.project ? JSON.stringify({ kind: clip(b.project.kind, 20), description: clip(b.project.description, 2000) }) : null;
+    // 14.5.1: with its Desk page (the owner's Selah makes it; shown read-only), when it isn't too big.
+    const view = b.project?.view && typeof b.project.view === 'object' && !Array.isArray(b.project.view) ? b.project.view : null;
+    const viewOk = view && JSON.stringify(view).length <= MAX_VIEW;
+    const project = b.project ? JSON.stringify({ kind: clip(b.project.kind, 20), description: clip(b.project.description, 2000), ...(viewOk ? { view } : {}) }) : null;
     if (old) {
       visible ||= old.title !== title || old.kind !== kind || old.project !== project || !!old.allow_copy !== !!b.allowCopy || !!old.allow_comments !== !!b.allowComments;
     }

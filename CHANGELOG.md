@@ -4,6 +4,16 @@ All notable changes to Note App are recorded here, newest first.
 
 ## [Unreleased]
 
+## [14.5.1] - 2026-11-28
+
+- **Shared projects show their Desk page.** A study, teaching or sermon series, course, writing project or class
+  shared on Selah Ministry now opens for the people it's shared with on an **Overview**: the project's Desk page,
+  read-only (progress, the schedule grouped as on Desk, a course's weeks with their lessons and aims, a writing
+  project's chapters and words, a class's grade, its notes), with each item's note opening from it. The owner's Selah
+  sends the page with each snapshot (`projectView` in `server/sharing.js`; nothing private such as task or notebook
+  ids or a class's calendar feed) and the hub keeps it with the share (up to 1 MB). A course week's Bible study is
+  now shared with the course too. `SharedProject.jsx`; `npm run test:sharing` (a hub and two Selahs).
+
 ## [14.5.0] - 2026-11-22
 
 Selah 14.5: the curriculum builder.

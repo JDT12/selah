@@ -4,6 +4,14 @@
 // Add an entry here in every release that changes something people will notice.
 export const WHATS_NEW = [
   {
+    version: '14.5.1',
+    date: '2026-11-28',
+    title: 'Shared projects, as on Desk',
+    items: [
+      'A study, series, course, writing project or class shared with you now opens on its Desk page: its progress, schedule, weeks and aims or chapters, and its notes, just as the person who shared it sees it.',
+    ],
+  },
+  {
     version: '14.5.0',
     date: '2026-11-22',
     title: 'Lesson books',

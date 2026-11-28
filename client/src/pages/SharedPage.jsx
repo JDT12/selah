@@ -19,6 +19,7 @@ import { BuilderEnv, sharedBuilderEnv } from '../builderApi.js';
 import SermonBuilder from '../components/SermonBuilder.jsx';
 import LessonBuilder from '../components/LessonBuilder.jsx';
 import StudyBuilder from '../components/StudyBuilder.jsx';
+import SharedProject from '../components/SharedProject.jsx';
 
 // 14.3: the builder a shared note opens in, by its method (background and word studies have none here yet).
 const BUILDER_OF = { mcdill: SermonBuilder, hblt: LessonBuilder, points: LessonBuilder, ggw: StudyBuilder };
@@ -61,7 +62,9 @@ export default function SharedPage({ shareId, noteKey, onPick, onOpenNote, onMen
 
   const share = data?.share;
   const notes = data?.notes ?? [];
-  const key = noteKey && notes.some((n) => n.key === noteKey) ? noteKey : notes[0]?.key ?? null;
+  // 14.5.1: a Desk project opens on its Desk page (made by the owner's Selah); its notes open from there or the list.
+  const view = share?.kind === 'study' ? share.project?.view ?? null : null;
+  const key = noteKey && notes.some((n) => n.key === noteKey) ? noteKey : view ? null : notes[0]?.key ?? null;
   const groups = useMemo(() => {
     const out = [];
     for (const n of notes) {
@@ -124,6 +127,14 @@ export default function SharedPage({ shareId, noteKey, onPick, onOpenNote, onMen
       <div className="shared-body">
         {many && (
           <nav className="shared-list" aria-label="Notes in it">
+            {view && (
+              <section>
+                <button type="button" className={`shared-item ${key == null ? 'is-active' : ''}`} onClick={() => onPick(null)}>
+                  <span className="shared-item-title"><Icon name="layout" size={13} /> Overview</span>
+                  <span className="shared-item-meta"><span>As it is on {share.ownerName}’s Desk</span></span>
+                </button>
+              </section>
+            )}
             {!notes.length && <p className="muted">Nothing in it yet.</p>}
             {groups.map((g, i) => (
               <section key={`${g.grp}-${i}`}>
@@ -145,7 +156,9 @@ export default function SharedPage({ shareId, noteKey, onPick, onOpenNote, onMen
             ))}
           </nav>
         )}
-        {key != null
+        {key == null && view
+          ? <div className="shared-note shared-overview"><SharedProject share={share} view={view} onOpen={onPick} /></div>
+          : key != null
           ? <SharedNote key={`${shareId}-${key}`} share={share} noteKey={key} onCopy={share.allowCopy ? () => copy(key) : null} />
           : <div className="shared-note is-empty"><p className="muted">Nothing shared in it yet.</p></div>}
       </div>

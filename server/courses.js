@@ -145,7 +145,7 @@ function weekRow(w) {
   };
 }
 
-function coursePayload(id) {
+export function coursePayload(id) {
   const { s, data, course } = getCourse(id);
   const weeks = sessionsOf(id).map(weekRow);
   const t = today();
