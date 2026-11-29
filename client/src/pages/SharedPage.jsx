@@ -24,6 +24,8 @@ import SharedProject from '../components/SharedProject.jsx';
 // 14.3: the builder a shared note opens in, by its method (background and word studies have none here yet).
 const BUILDER_OF = { mcdill: SermonBuilder, hblt: LessonBuilder, points: LessonBuilder, ggw: StudyBuilder };
 const BUILDER_DEFAULT = { sermon: SermonBuilder, lesson: LessonBuilder };
+/** The builder a shared note's work opens in (null: none). */
+const builderOf = (work, type = work?.type) => BUILDER_OF[work?.method] ?? (!work?.method ? BUILDER_DEFAULT[type] ?? null : null);
 
 // 14.3: what each person may do with a share.
 const ROLE_BADGE = {
@@ -42,6 +44,9 @@ export default function SharedPage({ shareId, noteKey, onPick, onOpenNote, onMen
   const dialog = useDialog();
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
+  // 14.5.2: a note opened from the project page straight into its builder (Edit in builder).
+  const [buildKey, setBuildKey] = useState(null);
+  const pick = (k) => { setBuildKey(null); onPick(k); };
   const load = useCallback(() => api.shared(shareId).then((d) => { setData(d); setError(null); }).catch((e) => setError(e.message)), [shareId]);
   useEffect(() => {
     setData(null);
@@ -129,7 +134,7 @@ export default function SharedPage({ shareId, noteKey, onPick, onOpenNote, onMen
           <nav className="shared-list" aria-label="Notes in it">
             {view && (
               <section>
-                <button type="button" className={`shared-item ${key == null ? 'is-active' : ''}`} onClick={() => onPick(null)}>
+                <button type="button" className={`shared-item ${key == null ? 'is-active' : ''}`} onClick={() => pick(null)}>
                   <span className="shared-item-title"><Icon name="layout" size={13} /> Overview</span>
                   <span className="shared-item-meta"><span>As it is on {share.ownerName}’s Desk</span></span>
                 </button>
@@ -141,7 +146,7 @@ export default function SharedPage({ shareId, noteKey, onPick, onOpenNote, onMen
                 {g.grp && <h3>{g.grp}</h3>}
                 {g.notes.map((n) => (
                   <div key={n.key} className="shared-item-row">
-                  <button type="button" className={`shared-item ${n.key === key ? 'is-active' : ''}`} onClick={() => onPick(n.key)}>
+                  <button type="button" className={`shared-item ${n.key === key ? 'is-active' : ''}`} onClick={() => pick(n.key)}>
                     <span className="shared-item-title">{n.title || 'Untitled'}</span>
                     <span className="shared-item-meta">
                       {n.work && <span>{WORK_LABEL[n.work.type]}</span>}
@@ -157,9 +162,10 @@ export default function SharedPage({ shareId, noteKey, onPick, onOpenNote, onMen
           </nav>
         )}
         {key == null && view
-          ? <div className="shared-note shared-overview"><SharedProject share={share} view={view} onOpen={onPick} /></div>
+          ? <div className="shared-note shared-overview"><SharedProject share={share} view={view} onOpen={pick} canBuild={share.role !== 'read' && !device.phone}
+              buildable={(k) => !!builderOf(notes.find((n) => n.key === k)?.work)} onBuild={(k) => { setBuildKey(k); onPick(k); }} /></div>
           : key != null
-          ? <SharedNote key={`${shareId}-${key}`} share={share} noteKey={key} onCopy={share.allowCopy ? () => copy(key) : null} />
+          ? <SharedNote key={`${shareId}-${key}`} share={share} noteKey={key} startBuilder={buildKey === key ? builderOf(notes.find((n) => n.key === key)?.work) : null} onBuilt={() => setBuildKey(null)} onCopy={share.allowCopy ? () => copy(key) : null} />
           : <div className="shared-note is-empty"><p className="muted">Nothing shared in it yet.</p></div>}
       </div>
     </div>
@@ -167,9 +173,10 @@ export default function SharedPage({ shareId, noteKey, onPick, onOpenNote, onMen
 }
 
 function SharedNote(props) {
-  const { share, noteKey } = props;
+  const { share, noteKey, startBuilder, onBuilt } = props;
   // 14.3: open in its builder (Can edit or Full control): the builder's room on the owner's Selah instead.
-  const [building, setBuilding] = useState(null); // the builder component
+  // 14.5.2: or straight away, from the project page's Edit in builder.
+  const [building, setBuilding] = useState(() => (startBuilder && share.role !== 'read' && !device.phone ? startBuilder : null)); // the builder component
   const env = useMemo(() => sharedBuilderEnv({ shareId: share.id, key: noteKey, ownerName: share.ownerName }), [share.id, noteKey, share.ownerName]);
   // 14.3: the note's live room on the owner's Selah, through mine and the share hub; false when it isn't live (read
   // the shared copy, as before). round: the room started again, so it opens again.
@@ -194,7 +201,7 @@ function SharedNote(props) {
     return (
       <div className="shared-note shared-building">
         <BuilderEnv.Provider value={env}>
-          <Builder noteId={noteKey} close={() => { setBuilding(null); setRound((r) => r + 1); }} />
+          <Builder noteId={noteKey} close={() => { setBuilding(null); onBuilt?.(); setRound((r) => r + 1); }} />
         </BuilderEnv.Provider>
       </div>
     );
@@ -346,8 +353,8 @@ function SharedNoteView({ share, noteKey, onCopy, live, onRestart, onBuild }) {
             {peers.length > 0 && <WhoIsHere peers={peers} />}
             {editable ? <span className={`save-status is-${saveState}`}>{{ saved: 'Saved', saving: 'Saving…', unsaved: 'Editing…', error: 'Not saved' }[saveState]}</span>
               : note && <span className="muted shared-updated">Updated {formatDate(note.updatedAt)}</span>}
-            {onBuild && editable && workType && (BUILDER_OF[note?.work?.method] ?? (!note?.work?.method ? BUILDER_DEFAULT[workType] : null)) && (
-              <button type="button" className="btn btn-small" onClick={() => onBuild(() => BUILDER_OF[note?.work?.method] ?? BUILDER_DEFAULT[workType])}>
+            {onBuild && editable && workType && builderOf(note?.work, workType) && (
+              <button type="button" className="btn btn-small" onClick={() => onBuild(() => builderOf(note?.work, workType))}>
                 <Icon name="steps" size={13} /> Open in the builder
               </button>
             )}

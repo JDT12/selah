@@ -4,6 +4,14 @@
 // Add an entry here in every release that changes something people will notice.
 export const WHATS_NEW = [
   {
+    version: '14.5.2',
+    date: '2026-11-28',
+    title: 'Edit shared lessons in the builder',
+    items: [
+      'On a project shared with you to edit, Edit in builder opens a lesson, sermon or Bible study right in its builder, so you can build it together.',
+    ],
+  },
+  {
     version: '14.5.1',
     date: '2026-11-28',
     title: 'Shared projects, as on Desk',

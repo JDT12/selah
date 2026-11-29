@@ -155,6 +155,27 @@ try {
   await page.locator('.shared-item', { hasText: 'Overview' }).click();
   check('Overview goes back to the page', await until(async () => (await overview.count()) > 0));
 
+  section('Can edit: the builder from the project page');
+  check('read-only shows no builder button', (await page.locator('.shared-project button', { hasText: 'Edit in builder' }).count()) === 0);
+  const written = await alice.api('POST', `/api/study-items/${item2.id}/note`, { method: 'hblt' });
+  await alice.api('PUT', '/api/sharing/item', { kind: 'study', id: series.id, people: [{ slug: 'bob', role: 'edit' }] });
+  await until(async () => { const r = await bob.api('GET', `/api/shared/${id1}`); return r.share.role === 'edit' && r.share.project.view.items.some((i) => i.key === written.id); });
+  await page.reload();
+  await page.waitForTimeout(1200);
+  await open(id1);
+  await page.locator('.shared-project .study-done-toggle').click().catch(() => {});
+  const editBtn = page.locator('.shared-project button', { hasText: 'Edit in builder' });
+  check('Edit in builder shows for each lesson', await until(async () => (await editBtn.count()) >= 2), await editBtn.count());
+  await page.locator('.shared-project li', { hasText: 'One new people' }).locator('button', { hasText: 'Edit in builder' }).click();
+  check('the lesson opens in its builder', await until(async () => (await page.locator('.shared-building .sb-part').count()) > 0));
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'shared-builder.png') });
+  const box = page.locator('.shared-building textarea').first();
+  await box.click();
+  await page.keyboard.type('Bob wrote this in the builder.');
+  check('bob’s typing reaches alice’s lesson', await until(async () => (await alice.api('GET', `/api/notes/${written.id}`)).html.includes('Bob wrote this in the builder.'), 20000));
+  const toastErr = await page.locator('.toast.is-error, .toast-error').count();
+  check('no errors in the builder', !toastErr);
+
   await open(s2.share.id);
   check('a course opens on its weeks', await until(async () => (await page.locator('.shared-project h2', { hasText: 'Weeks' }).count()) > 0));
   check('with its aims', (await page.locator('.shared-aim', { hasText: 'Feel secure in grace' }).count()) > 0);

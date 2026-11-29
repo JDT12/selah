@@ -4,6 +4,13 @@ All notable changes to Note App are recorded here, newest first.
 
 ## [Unreleased]
 
+## [14.5.2] - 2026-11-28
+
+- **Edit in builder from a shared project.** With Can edit or Full control, each lesson, sermon or Bible study on a
+  shared project's Overview has **Edit in builder**, which opens it straight in its builder (live, through the owner's
+  Selah, as Open in the builder does from the note). Not on a phone. `npm run test:sharing` types in a shared lesson's
+  builder and checks the owner's note.
+
 ## [14.5.1] - 2026-11-28
 
 - **Shared projects show their Desk page.** A study, teaching or sermon series, course, writing project or class

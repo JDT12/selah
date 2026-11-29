@@ -22,7 +22,7 @@ function paceText(p, v) {
  * shows it in the owner's Selah, read-only: progress, the schedule (a course's weeks with their lessons and aims; a
  * writing project's chapters) and its notes. Anything with a note in the share opens it (onOpen(key)).
  */
-export default function SharedProject({ share, view: v, onOpen }) {
+export default function SharedProject({ share, view: v, onOpen, canBuild = false, buildable = () => false, onBuild = null }) {
   const [showDone, setShowDone] = useState(false);
   const kind = STUDY_KINDS[v.kind] ?? STUDY_KINDS.self;
   const preaching = v.kind === 'preaching';
@@ -44,8 +44,16 @@ export default function SharedProject({ share, view: v, onOpen }) {
     };
   }, [v, t]);
 
+  // 14.5.2: with Can edit or Full control, a lesson, sermon or Bible study opens straight into its builder too.
   const noteBtn = (key, icon, label) => key != null && (
-    <button type="button" className="btn btn-small study-item-note" onClick={() => onOpen(key)}><Icon name={icon} size={13} /> {label}</button>
+    <>
+      {canBuild && onBuild && buildable(key) && (
+        <button type="button" className="btn btn-small study-item-note" onClick={() => onBuild(key)} title="Edit it with them in its builder, live">
+          <Icon name="steps" size={13} /> Edit in builder
+        </button>
+      )}
+      <button type="button" className="btn btn-small study-item-note" onClick={() => onOpen(key)}><Icon name={icon} size={13} /> {label}</button>
+    </>
   );
   const check = (done) => (
     <span className={`task-check ${done ? 'is-on' : ''}`} role="img" aria-label={done ? 'Done' : 'Not done'}>{done && <Icon name="check" size={13} />}</span>
@@ -180,7 +188,7 @@ export default function SharedProject({ share, view: v, onOpen }) {
               </button>
             ))}
           </section>
-          <p className="muted shared-project-foot"><Icon name="lock" size={12} /> {share.ownerName}’s {v.course ? 'course' : kind.label.toLowerCase()}, as it is on their Desk. Only they can change its schedule.</p>
+          <p className="muted shared-project-foot"><Icon name={canBuild ? 'pen' : 'lock'} size={12} /> {share.ownerName}’s {v.course ? 'course' : kind.label.toLowerCase()}, as it is on their Desk. {canBuild ? 'You can edit its notes and builders with them; only they can change its schedule.' : 'Only they can change it.'}</p>
         </aside>
       </div>
     </div>
