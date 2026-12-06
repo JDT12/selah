@@ -4,6 +4,14 @@
 // Add an entry here in every release that changes something people will notice.
 export const WHATS_NEW = [
   {
+    version: '14.5.3',
+    date: '2026-12-06',
+    title: 'Shared lessons fixed',
+    items: [
+      'Typing in the Book step of a lesson you’ve shared no longer crashes the builder.',
+    ],
+  },
+  {
     version: '14.5.2',
     date: '2026-11-28',
     title: 'Edit shared lessons in the builder',

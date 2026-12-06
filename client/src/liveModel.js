@@ -15,11 +15,20 @@ import { useBuilderEnv } from './builderApi.js';
  */
 
 const REMOTE = 'coedit-remote';
-const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && !(v instanceof Map);
+// 14.5.3: a Map in a builder's state (a lesson or sermon outline's formatting, by line) goes in as a Y.Map marked
+// with MAP and comes back out as a Map; it used to come back as {} and crash the builder.
+const MAP = '__map';
 const hasUid = (a) => a.length > 0 && a.every((x) => isObj(x) && typeof x.uid === 'string');
 
 function toY(v) {
   if (typeof v === 'string') return new Y.Text(v);
+  if (v instanceof Map) {
+    const m = new Y.Map();
+    m.set(MAP, true);
+    for (const [k, x] of v) if (x !== undefined && k !== MAP) m.set(String(k), toY(x));
+    return m;
+  }
   if (Array.isArray(v)) {
     const a = new Y.Array();
     a.insert(0, v.filter((x) => x !== undefined).map(toY));
@@ -32,6 +41,16 @@ function toY(v) {
   }
   return v ?? null;
 }
+
+/** A Y value as the builder's plain state again (Maps as Maps). */
+function revive(v) {
+  if (Array.isArray(v)) return v.map(revive);
+  if (v === null || typeof v !== 'object') return v;
+  if (v[MAP] === true) return new Map(Object.entries(v).filter(([k]) => k !== MAP).map(([k, x]) => [k, revive(x)]));
+  for (const k of Object.keys(v)) v[k] = revive(v[k]);
+  return v;
+}
+const fromY = (y) => revive(y?.toJSON ? y.toJSON() : y);
 
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 const uidOf = (y) => (y instanceof Y.Map ? y.get('uid')?.toString() : undefined);
@@ -76,6 +95,12 @@ function patchIn(parent, key, prev, next) {
     else parent.set(key, toY(next));
   };
   if (typeof next === 'string' && cur instanceof Y.Text) { mergeText(cur, typeof prev === 'string' ? prev : cur.toString(), next); return; }
+  if (next instanceof Map) {
+    // Kept as it is unless its contents changed (it's made when the note loads, not as anyone types).
+    const was = cur instanceof Y.Map ? fromY(cur) : null;
+    if (!(was instanceof Map) || !same([...was], [...next])) replace();
+    return;
+  }
   if (isObj(next) && cur instanceof Y.Map) {
     const was = isObj(prev) ? prev : {};
     for (const k of new Set([...Object.keys(was), ...Object.keys(next)])) {
@@ -85,7 +110,7 @@ function patchIn(parent, key, prev, next) {
     }
     return;
   }
-  if (Array.isArray(next) && cur instanceof Y.Array) { patchArray(cur, Array.isArray(prev) ? prev : cur.toJSON(), next); return; }
+  if (Array.isArray(next) && cur instanceof Y.Array) { patchArray(cur, Array.isArray(prev) ? prev : fromY(cur), next); return; }
   if (cur instanceof Y.AbstractType || typeof next === 'object' || cur !== next) replace();
 }
 
@@ -107,7 +132,7 @@ function patchArray(yarr, prev, next) {
       let j = indexOf(item.uid);
       if (j < 0) { yarr.insert(after + 1, [toY(item)]); after += 1; return; }
       if (moved && j <= after) {
-        const json = yarr.get(j).toJSON();
+        const json = fromY(yarr.get(j));
         yarr.delete(j, 1);
         after -= 1;
         yarr.insert(after + 1, [toY({ ...json, ...item })]);
@@ -183,7 +208,7 @@ export function useLiveModel({ noteId, ready: loadedAny, loaded = 0, values, set
         session.seedDone();
       } else {
         const next = {};
-        for (const k of Object.keys(valuesRef.current)) if (root.has(k)) next[k] = root.get(k).toJSON?.() ?? root.get(k);
+        for (const k of Object.keys(valuesRef.current)) if (root.has(k)) next[k] = fromY(root.get(k));
         synced.current = { ...valuesRef.current };
         remote.current = next;
         for (const [k, v] of Object.entries(next)) setRef.current[k]?.(v);
@@ -200,7 +225,7 @@ export function useLiveModel({ noteId, ready: loadedAny, loaded = 0, values, set
               synced.current[k] = cur;
             }
             if (!caret.current) caret.current = caretNow();
-            const y = root.get(k).toJSON?.() ?? root.get(k);
+            const y = fromY(root.get(k));
             remote.current[k] = y;
             return y;
           });
@@ -242,7 +267,7 @@ export function useLiveModel({ noteId, ready: loadedAny, loaded = 0, values, set
       }
     });
     for (const k of pushed) {
-      const y = root.get(k)?.toJSON?.();
+      const y = root.has(k) ? fromY(root.get(k)) : undefined;
       if (y !== undefined && !same(y, values[k])) {
         caret.current = caretNow();
         remote.current[k] = y;

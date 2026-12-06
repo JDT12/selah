@@ -4,6 +4,14 @@ All notable changes to Note App are recorded here, newest first.
 
 ## [Unreleased]
 
+## [14.5.3] - 2026-12-06
+
+- **Fixed: a shared lesson's builder crashed when you typed in the Book step.** Live co-editing (which runs only when
+  the note is shared) turned the outline's formatting-by-line Map into an empty object, so the next save threw
+  (`t.get is not a function`) and the page went white. `liveModel.js` now carries Maps through the co-editing room
+  intact, and the lesson and sermon outlines also accept the plain-object form already in open rooms. `npm run
+  test:sharing` has the owner type in the Book outline while the lesson is shared.
+
 ## [14.5.2] - 2026-11-28
 
 - **Edit in builder from a shared project.** With Can edit or Full control, each lesson, sermon or Bible study on a

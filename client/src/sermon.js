@@ -162,7 +162,7 @@ export function pointsHtml(lines, inline) {
     while (i < kept.length && kept[i].level === level) {
       const l = kept[i++];
       const attrs = level === 0 ? Object.entries(l.attrs ?? {}).map(([k, v]) => ` ${k}="${esc(v).replace(/"/g, '&quot;')}"`).join('') : '';
-      h += `<li${attrs}><p>${inline?.get(norm(l.text)) ?? esc(l.text.trim())}</p>`;
+      h += `<li${attrs}><p>${(inline instanceof Map ? inline.get(norm(l.text)) : inline?.[norm(l.text)]) ?? esc(l.text.trim())}</p>`;
       if (i < kept.length && kept[i].level > level) h += build(level + 1);
       h += '</li>';
     }

@@ -90,6 +90,9 @@ export function tidyLevels(lines) {
   });
 }
 
+/** A line's own HTML (inline is a Map; a plain object if it came through a co-editing room before 14.5.3). */
+const inlineOf = (inline, k) => (inline instanceof Map ? inline.get(k) : inline?.[k]);
+
 function linesHtml(lines, inline, tag) {
   const all = tidyLevels(lines.filter((l) => l.text.trim()));
   if (!all.length) return `<${tag}><li><p></p></li></${tag}>`;
@@ -99,7 +102,7 @@ function linesHtml(lines, inline, tag) {
     if (l.heading || !groups.length) groups.push({ heading: l.heading ? l : null, lines: [] });
     if (!l.heading) groups[groups.length - 1].lines.push(l);
   }
-  const head = (h) => `<h2>${inline.get(headKey(h.text)) ?? esc(h.text.trim())}</h2>`;
+  const head = (h) => `<h2>${inlineOf(inline, headKey(h.text)) ?? esc(h.text.trim())}</h2>`;
   return groups.map((g) => (g.heading ? head(g.heading) : '') + (g.lines.length ? nestedList(g.lines, inline, tag) : '')).join('');
 }
 
@@ -109,7 +112,7 @@ function nestedList(kept, inline, tag) {
     let h = `<${tag}>`;
     while (i < kept.length && kept[i].level === level) {
       const l = kept[i++];
-      h += `<li><p>${inline.get(norm(l.text)) ?? esc(l.text.trim())}</p>`;
+      h += `<li><p>${inlineOf(inline, norm(l.text)) ?? esc(l.text.trim())}</p>`;
       if (i < kept.length && kept[i].level > level) h += build(level + 1);
       h += '</li>';
     }

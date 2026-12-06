@@ -176,6 +176,29 @@ try {
   const toastErr = await page.locator('.toast.is-error, .toast-error').count();
   check('no errors in the builder', !toastErr);
 
+  section('The owner types in the Book outline while it is shared');
+  const apage = await (await browser.newContext({ viewport: { width: 1500, height: 1000 } })).newPage();
+  const aErrors = [];
+  apage.on('pageerror', (e) => aErrors.push(e.message));
+  await apage.goto(alice.base);
+  await apage.evaluate(async (p) => fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: p }) }), PASSWORD);
+  await apage.reload();
+  await apage.waitForTimeout(1500);
+  for (const t of ['Later', 'Got it', 'Not now']) { const b = apage.locator('button', { hasText: t }); if (await b.count()) await b.first().click().catch(() => {}); }
+  await apage.evaluate((x) => window.dispatchEvent(new CustomEvent('noteapp:open-builder', { detail: { id: x, builder: 'lesson' } })), written.id);
+  check('alice’s builder opens', await until(async () => (await apage.locator('.sb-part').count()) > 0));
+  await apage.locator('button', { hasText: /^\s*\d*\s*Book/ }).first().click().catch(() => apage.locator('button', { hasText: 'Book' }).first().click());
+  const outline = apage.locator('.ol-input').first();
+  check('the Book outline shows', await until(async () => (await outline.count()) > 0));
+  await outline.click();
+  await apage.keyboard.type('Grace saves us from sin');
+  await apage.waitForTimeout(2500);
+  check('alice’s builder is still there (no white screen)', (await apage.locator('.ol-input').count()) > 0 && !aErrors.length, aErrors.join(' | '));
+  check('her point saves to the lesson', await until(async () => (await alice.api('GET', `/api/notes/${written.id}`)).html.includes('Grace saves us from sin'), 15000));
+  await page.locator('.shared-building button', { hasText: 'Book' }).first().click().catch(() => {});
+  check('bob sees it in his builder', await until(async () => (await page.locator('.shared-building').evaluate((el) => [...el.querySelectorAll('textarea')].some((t) => t.value.includes('Grace saves us from sin'))).catch(() => false)) || (await page.locator('.shared-building').innerText()).includes('Grace saves us'), 10000));
+  await apage.context().close();
+
   await open(s2.share.id);
   check('a course opens on its weeks', await until(async () => (await page.locator('.shared-project h2', { hasText: 'Weeks' }).count()) > 0));
   check('with its aims', (await page.locator('.shared-aim', { hasText: 'Feel secure in grace' }).count()) > 0);
