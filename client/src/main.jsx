@@ -6,7 +6,7 @@ import RemotePage from './components/RemotePage.jsx';
 import CaptureWindow from './components/CaptureWindow.jsx';
 import SetupPage from './components/SetupPage.jsx';
 import { DialogProvider } from './components/Dialogs.jsx';
-import { applyNoteFont } from './noteFont.js';
+import { applyNoteFont, applyNoteSize } from './noteFont.js';
 import '@fontsource/cormorant-garamond/latin-600-italic.css';
 // 7.0: Inter for the interface, Source Serif 4 for titles and reading.
 import '@fontsource/inter/latin-400.css';
@@ -33,6 +33,7 @@ import './install.js';
 const slidesFor = /^#slides(?:\/(\d+))?$/.exec(location.hash);
 
 applyNoteFont();
+applyNoteSize();
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     {slidesFor ? <SlidesWindow noteId={slidesFor[1] ? Number(slidesFor[1]) : null} /> : location.hash === '#remote' ? <RemotePage /> : location.hash === '#capture' ? <CaptureWindow /> : /^#setup\b/.test(location.hash) ? (

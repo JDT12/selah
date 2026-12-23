@@ -13,13 +13,16 @@ import { exportManuscript } from './ManuscriptExport.jsx';
 import { ensureDeck } from './PresentMode.jsx';
 import PreachInk from './PreachInk.jsx';
 import PreachAttendance, { useNoteAttendance } from './PreachAttendance.jsx';
+import { citationStyle, formatCitations, htmlToPlain } from '../citations/index.js';
 
 /**
  * Preaching mode: a note read-only, in large type, for the pulpit. Headings fold (tap one), Bible references show
  * their text in place (tap one), and the bar keeps a timer against the planned length and the time of day. The
  * screen stays awake. Leaving after the timer ran offers to log the sermon as preached. A sermon whose blocks are
  * numbered on the Arrange board reads in that delivery order, and its elements can be color-coded. A note with slides
- * gets the slide bar along the bottom, which moves the slides window as you move through the note.
+ * gets the slide bar along the bottom, which moves the slides window as you move through the note. Citations are
+ * numbered marks; Show citations lists each line's sources under it and the bibliography at the end, and with it off a
+ * tap on a mark opens that line's (14.6).
  *
  * Teach mode is the same screen for a lesson: the class length is the goal, a bar of the lesson's four steps (Hook,
  * Book, Look, Took) shows the minutes planned for each and the time spent in the one you're in (the one your place
@@ -36,10 +39,67 @@ const questionText = (li) => {
 const isEmpty = (el) => !el.textContent.trim() && !el.querySelector('img');
 const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
-/** The note's HTML laid out for preaching: folding sections, tappable references, no live links. */
-export function preachHtml(html) {
+const CITES = 'sup.citation, sup[data-cite], sup[data-note]';
+
+/** The note's citations and footnotes, formatted in the order they're read; null when it has none. */
+async function readCites(html) {
+  const sups = [...new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html').querySelectorAll(CITES)];
+  if (!sups.length) return null;
+  const entries = sups.map((s) => {
+    let items = [];
+    try { items = JSON.parse(s.getAttribute('data-cite') || '[]'); } catch { /* none */ }
+    return { items, note: s.getAttribute('data-note') || '', noteHtml: s.getAttribute('data-note-html') || '' };
+  });
+  try {
+    return await formatCitations(entries, await citationStyle());
+  } catch {
+    // The sources can't be read (no connection): what the note itself has, its short labels ("Wright 2013, 42").
+    return {
+      results: sups.map((s, i) => ({ mark: String(i + 1), inText: false, html: [entries[i].note, entries[i].items.length ? s.textContent : ''].filter(Boolean).map(esc).join(' ') })),
+      bibliography: [],
+    };
+  }
+}
+
+/**
+ * Puts the formatted marks on the note's citations, and each line's sources in a box after it (hidden until shown).
+ * The short label stays inside the mark, unseen: ink and slides know a line by its words, which include it.
+ */
+function layCites(body, results) {
+  const boxes = new Map(); // the line -> its box
+  body.querySelectorAll(CITES).forEach((sup, i) => {
+    const r = results[i];
+    if (!r) return;
+    const label = body.ownerDocument.createElement('span');
+    label.className = 'pm-cite-label';
+    label.append(...sup.childNodes);
+    const text = r.html || esc(label.textContent);
+    sup.append(label);
+    sup.classList.add('pm-cite');
+    sup.dataset.mark = r.inText ? htmlToPlain(text) : r.mark;
+    if (r.inText) { sup.classList.add('is-in-text'); return; }
+    sup.setAttribute('role', 'button');
+    sup.setAttribute('aria-label', `Citation ${r.mark}`);
+    sup.tabIndex = 0;
+    const line = sup.closest('p, h1, h2, h3, h4, h5, h6, li, td, th, blockquote') ?? sup;
+    let box = boxes.get(line);
+    if (!box) {
+      box = body.ownerDocument.createElement('div');
+      box.className = 'pm-cites';
+      box.dataset.box = String(boxes.size + 1);
+      boxes.set(line, box);
+      if (/^(LI|TD|TH|BLOCKQUOTE)$/.test(line.tagName)) line.append(box); else line.after(box);
+    }
+    sup.dataset.box = box.dataset.box;
+    box.insertAdjacentHTML('beforeend', `<span class="pm-cite-line"><b>${esc(r.mark)}</b> <span>${text}</span></span>`);
+  });
+}
+
+/** The note's HTML laid out for preaching: folding sections, tappable references, no live links; `cites` from readCites. */
+export function preachHtml(html, cites = null) {
   const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html');
   const body = doc.body;
+  if (cites) layCites(body, cites.results);
   body.querySelectorAll('li').forEach((li) => { if (isEmpty(li)) li.remove(); });
   body.querySelectorAll('ul, ol').forEach((l) => { if (!l.children.length) l.remove(); });
   body.querySelectorAll('p').forEach((p) => { if (isEmpty(p)) p.remove(); });
@@ -60,7 +120,7 @@ export function preachHtml(html) {
   // References typed as plain text.
   const walker = doc.createTreeWalker(body, NodeFilter.SHOW_TEXT);
   const texts = [];
-  while (walker.nextNode()) if (!walker.currentNode.parentElement.closest('.pm-ref, code, pre')) texts.push(walker.currentNode);
+  while (walker.nextNode()) if (!walker.currentNode.parentElement.closest('.pm-ref, .pm-cite, code, pre')) texts.push(walker.currentNode);
   for (const node of texts) {
     const found = findReferences(node.textContent);
     if (!found.length) continue;
@@ -126,13 +186,30 @@ function Preach({ note, sermon, deck, teach, dialog, close }) {
   // 13.0: a class or service that meets at this sermon's or lesson's event: take attendance from here.
   const attendance = useNoteAttendance(note.id);
   useEffect(() => { setPref('inkOpen', inkOpen); }, [inkOpen]);
-  const html = useMemo(() => preachHtml(isSermon ? deliveryHtml(note.html, { color: colors, list: outlineView }) : note.html), [note, isSermon, colors, outlineView]);
+  const source = useMemo(() => (isSermon ? deliveryHtml(note.html, { color: colors, list: outlineView }) : note.html), [note, isSermon, colors, outlineView]);
+  // Citations are numbered in the order shown, so they're formatted again when the view changes.
+  const [cites, setCites] = useState(null); // { source, results, bibliography }
+  const [showCites, setShowCites] = useState(() => pref(`cites.${teach ? 'teach' : 'preach'}`, !!teach));
+  useEffect(() => { setPref(`cites.${teach ? 'teach' : 'preach'}`, showCites); }, [showCites, teach]);
+  useEffect(() => {
+    let alive = true;
+    readCites(source).then((r) => { if (alive) setCites(r && { source, ...r }); });
+    return () => { alive = false; };
+  }, [source]);
+  const html = useMemo(() => preachHtml(source, cites?.source === source ? cites : null), [source, cites]);
   const passage = sermon?.passage || '';
   // The goal starts from the sermon's planned minutes; setting it here updates them (or is kept per note).
   const [goal, setGoalState] = useState(() => pref(`goal.${note.id}`, null) ?? (teach ? Number(teach.study?.classMinutes) || null : Number(sermon?.data?.minutes) || null));
   const [goalOpen, setGoalOpen] = useState(false);
   const goalOpenRef = useRef(false);
   goalOpenRef.current = goalOpen;
+  const goalRef = useRef(null);
+  useEffect(() => {
+    if (!goalOpen) return undefined;
+    const off = (e) => { if (!goalRef.current?.contains(e.target)) setGoalOpen(false); };
+    document.addEventListener('pointerdown', off);
+    return () => document.removeEventListener('pointerdown', off);
+  }, [goalOpen]);
   const setGoal = (m) => {
     const v = Number(m) > 0 ? Math.min(240, Math.round(Number(m))) : null;
     setGoalState(v);
@@ -164,10 +241,17 @@ function Preach({ note, sermon, deck, teach, dialog, close }) {
   useEffect(() => { setPref('outline', outlineView); }, [outlineView]);
   useEffect(() => { setPref('colors', colors); }, [colors]);
   useEffect(() => { setPref(`timer.${note.id}`, timer); }, [timer, note.id]);
-  // 13.0: the phone remote's Start and Pause.
+  // 13.0: the phone remote's Start and Pause; 14.6: its goal time.
   const toggleRef = useRef(null);
+  const setGoalRef = useRef(null);
+  setGoalRef.current = setGoal;
   useEffect(() => {
-    const onCmd = (e) => { if (e.detail?.slides === 'cmd' && e.detail.note === note.id && e.detail.cmd === 'timer') toggleRef.current?.(); };
+    const onCmd = (e) => {
+      const m = e.detail;
+      if (m?.slides !== 'cmd' || m.note !== note.id) return;
+      if (m.cmd === 'timer') toggleRef.current?.();
+      else if (m.cmd === 'goal') setGoalRef.current?.(m.value);
+    };
     window.addEventListener('noteapp:slides', onCmd);
     return () => window.removeEventListener('noteapp:slides', onCmd);
   }, [note.id]);
@@ -305,6 +389,12 @@ function Preach({ note, sermon, deck, teach, dialog, close }) {
 
   // Taps: a heading folds its section, a reference shows (or hides) its text under the line it's in.
   const onClick = async (e) => {
+    const cite = e.target.closest('.pm-cite');
+    if (cite) {
+      if (!showCites && cite.dataset.box) contentRef.current?.querySelector(`.pm-cites[data-box="${cite.dataset.box}"]`)?.classList.toggle('is-open');
+      return;
+    }
+    if (e.target.closest('.pm-cites') && !e.target.closest('.pm-ref')) return;
     const head = e.target.closest('.pm-head');
     if (head) { head.parentElement.classList.toggle('is-folded'); return; }
     const r = e.target.closest('.pm-ref');
@@ -315,7 +405,7 @@ function Preach({ note, sermon, deck, teach, dialog, close }) {
       return;
     }
     if (!r) return;
-    const host = r.closest('li') ?? r.closest('p, blockquote, h3, h4, h5, h6') ?? r;
+    const host = r.closest('.pm-cites') ?? r.closest('li') ?? r.closest('p, blockquote, h3, h4, h5, h6') ?? r;
     const open = host.querySelector(`:scope > .pm-verse[data-for="${CSS.escape(r.dataset.ref)}"]`) ?? (host.nextElementSibling?.matches?.(`.pm-verse[data-for="${CSS.escape(r.dataset.ref)}"]`) ? host.nextElementSibling : null);
     if (open) { open.remove(); r.classList.remove('is-open'); return; }
     const box = document.createElement('div');
@@ -336,11 +426,15 @@ function Preach({ note, sermon, deck, teach, dialog, close }) {
     }
   };
   const onKeyDown = (e) => {
-    if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('.pm-head, .pm-ref')) { e.preventDefault(); onClick(e); }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('.pm-head, .pm-ref, .pm-cite')) { e.preventDefault(); onClick(e); }
   };
 
   const foldAll = (fold) => bodyRef.current?.querySelectorAll('.pm-sec').forEach((s) => s.classList.toggle('is-folded', fold));
-  const headings = useMemo(() => [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll('.pm-l1 > h1')].map((h) => h.textContent.trim()), [html]);
+  const headings = useMemo(() => {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    doc.querySelectorAll('.pm-cite').forEach((x) => x.remove());
+    return [...doc.querySelectorAll('.pm-l1 > h1')].map((h) => h.textContent.trim());
+  }, [html]);
   const jump = (i) => {
     const h = bodyRef.current?.querySelectorAll('.pm-l1 > h1')[i];
     if (h) { h.parentElement.classList.remove('is-folded'); h.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
@@ -364,7 +458,7 @@ function Preach({ note, sermon, deck, teach, dialog, close }) {
   }, [toggleTimer]);
 
   return (
-    <div ref={ref} className={`preach ${toolsOpen ? 'tools-open' : ''} ${dark ? 'is-dark' : ''} ${outlineView ? 'is-outline' : ''} ${hasSlides ? 'has-slides' : ''} ${teach ? 'is-teach' : ''}`} style={{ '--preach-size': size }}>
+    <div ref={ref} className={`preach ${toolsOpen ? 'tools-open' : ''} ${dark ? 'is-dark' : ''} ${outlineView ? 'is-outline' : ''} ${hasSlides ? 'has-slides' : ''} ${teach ? 'is-teach' : ''} ${showCites ? 'show-cites' : ''}`} style={{ '--preach-size': size }}>
       <div className="pm-bar" role="toolbar" aria-label={teach ? 'Teaching' : 'Preaching'}>
         <div className="pm-bar-title">
           <strong>{note.title || 'Untitled'}</strong>
@@ -375,26 +469,27 @@ function Preach({ note, sermon, deck, teach, dialog, close }) {
             <Icon name={running ? 'pause' : 'play'} size={16} />
             <span className="pm-time">{left == null ? clockText(elapsed) : left > 0 ? clockText(Math.ceil(left / 1000) * 1000) : `+${clockText(-left)}`}</span>
           </button>
-          <div className="pm-goal-wrap">
+          <div className="pm-goal-wrap" ref={goalRef}>
             <button type="button" className="pm-target" onClick={() => setGoalOpen(!goalOpen)} aria-expanded={goalOpen} title="Set a goal time">
-              {goal ? <>Goal {goal} min{elapsed > 0 && <> · {clockText(elapsed)} in</>}</> : 'Set a goal'}
+              {goal ? <><span className="pm-target-more">Goal </span>{goal} min{elapsed > 0 && <span className="pm-target-more"> · {clockText(elapsed)} in</span>}</> : 'Set a goal'}
             </button>
             {goalOpen && (
               <form className="pm-goal" onSubmit={(e) => { e.preventDefault(); setGoal(new FormData(e.currentTarget).get('m')); }}>
                 <label>Goal time
-                  <span><input name="m" className="input" type="number" min="1" max="240" defaultValue={goal ?? ''} placeholder="30" autoFocus aria-label="Goal in minutes" /> min</span>
+                  <span><input name="m" className="input" type="number" min="1" max="240" defaultValue={goal ?? ''} placeholder="30" autoFocus={!window.matchMedia?.('(hover: none)').matches} aria-label="Goal in minutes" /> min</span>
                 </label>
                 <div className="pm-goal-presets">
                   {[20, 25, 30, 35, 40, 45].map((m) => <button key={m} type="button" className={m === goal ? 'is-active' : ''} onClick={() => setGoal(m)}>{m}</button>)}
                 </div>
                 <div className="pm-goal-actions">
+                  {elapsed > 0 && !running && <button type="button" className="pm-link pm-goal-reset" onClick={() => { resetTimer(); setGoalOpen(false); }}>Reset the timer</button>}
                   {goal && <button type="button" className="pm-link" onClick={() => setGoal(null)}>No goal</button>}
                   <button type="submit" className="pm-link pm-link-strong">Set</button>
                 </div>
               </form>
             )}
           </div>
-          {(elapsed > 0) && !running && <button type="button" className="pm-icon" onClick={resetTimer} aria-label="Reset the timer" title="Reset"><Icon name="restore" size={15} /></button>}
+          {(elapsed > 0) && !running && <button type="button" className="pm-icon pm-reset" onClick={resetTimer} aria-label="Reset the timer" title="Reset"><Icon name="restore" size={15} /></button>}
         </div>
         <span className="pm-clock" aria-label="Time of day">{timeOfDay()}</span>
         <div className="pm-tools">
@@ -417,6 +512,10 @@ function Preach({ note, sermon, deck, teach, dialog, close }) {
           {isSermon && (
             <button type="button" className={`pm-icon ${colors ? 'is-on' : ''}`} onClick={() => setColors(!colors)} aria-pressed={colors}
               aria-label="Color-code the elements" title={colors ? 'Plain text' : 'Color-code Explanation, Illustration, Argumentation, Application'}><Icon name="highlight" size={16} /></button>
+          )}
+          {cites && (
+            <button type="button" className={`pm-icon ${showCites ? 'is-on' : ''}`} onClick={() => setShowCites(!showCites)} aria-pressed={showCites}
+              aria-label="Citations" title={showCites ? 'Hide the citations' : 'Show the citations'}><Icon name="cite" size={16} /></button>
           )}
           {attendance && (
             <button type="button" className="pm-icon" onClick={() => dialog.open((c) => <PreachAttendance info={attendance} close={c} dialog={dialog} />)}
@@ -469,7 +568,13 @@ function Preach({ note, sermon, deck, teach, dialog, close }) {
         <h1 className="pm-title">{note.title || 'Untitled'}</h1>
         {/* The note's own content, laid out for preaching. */}
         <div className="pm-content" ref={contentRef} dangerouslySetInnerHTML={{ __html: html }} />
-        <PreachInk noteId={note.id} pageRef={bodyRef} contentRef={contentRef} version={`${html}|${size}`} open={inkOpen} onClose={() => setInkOpen(false)} dialog={dialog} />
+        {showCites && cites?.bibliography.length > 0 && (
+          <section className="pm-bibliography" aria-label="Bibliography">
+            <h2>Bibliography</h2>
+            {cites.bibliography.map((b, i) => <p key={i} dangerouslySetInnerHTML={{ __html: b.replace(/<\/?a\b[^>]*>/g, '') }} />)}
+          </section>
+        )}
+        <PreachInk noteId={note.id} pageRef={bodyRef} contentRef={contentRef} version={`${html}|${size}|${showCites}`} open={inkOpen} onClose={() => setInkOpen(false)} dialog={dialog} />
       </article>
       {hasSlides && (
         <SlideStrip noteId={note.id} deck={deck} root={contentRef} version={html}

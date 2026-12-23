@@ -4,6 +4,22 @@ All notable changes to Note App are recorded here, newest first.
 
 ## [Unreleased]
 
+## [14.6.0] - 2026-12-23
+
+- **Fixed: the goal time couldn't be changed on a phone.** Preach and Teach hid the goal beside the timer under 1000
+  px. It now shows there as a button (just its minutes on a phone), with larger presets, and Reset in the same box; a
+  tap outside closes it. The bar still fits one row on a 360 px phone. The phone remote has **Goal** by the time too
+  (−5, +5, presets, none): a `goal` command on `POST /api/slides/live/command`.
+- **Citations in Teach and Preach.** Citations and footnotes are numbered marks in the note's citation style. The
+  **Citations** button lists each line's sources in full under it and the bibliography at the end (on to start with in
+  Teach, off in Preach; kept for each on the device). With it off, a tap on a number opens that line's. In an
+  author–date style they read in the text. With no connection, the note's own short labels stand in. Ink and slides
+  keep their places: a mark still holds its old label, unseen.
+- **Text size for notes.** **Aa** on a note's top bar (Text size… in the ⋯ menu, and Settings → General) makes note
+  text 80% to 200% of its usual size, with its headings, tables and footnotes. Kept on the device; the note, printing
+  and exports don't change.
+- `npm run test:teach` checks all three.
+
 ## [14.5.3] - 2026-12-06
 
 - **Fixed: a shared lesson's builder crashed when you typed in the Book step.** Live co-editing (which runs only when

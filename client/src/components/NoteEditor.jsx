@@ -15,6 +15,7 @@ import { SplitDialog } from './NoteToolsDialogs.jsx';
 import SidePanel from './SidePanel.jsx';
 import { useStoredState } from '../useStoredState.js';
 import FindBar from './FindBar.jsx';
+import TextSizeBar from './TextSize.jsx';
 import TagInput from './TagInput.jsx';
 import { Menu, useDialog } from './Dialogs.jsx';
 import { CameraDialog, RecorderDialog, canCapture } from './MediaCapture.jsx';
@@ -663,7 +664,10 @@ function LoadedNote({
   // field, a dialog or a peek over this page). A peek takes it only when you're in the peek.
   const paneRef = useRef(null);
   const [find, setFind] = useState(null); // { seed, n } while the find bar is open
+  const [sizing, setSizing] = useState(false); // the text size bar
+  const openSizing = (on = true) => { setFind(null); setSizing(on); }; // the find bar's place, so one at a time
   const openFind = () => {
+    setSizing(false);
     const { from, to, empty } = editor?.state.selection ?? {};
     const picked = !empty && editor ? editor.state.doc.textBetween(from, to, ' ').trim() : '';
     setFind((f) => ({ seed: picked && !picked.includes('\n') && picked.length <= 100 ? picked : '', n: (f?.n ?? 0) + 1 }));
@@ -1028,6 +1032,7 @@ function LoadedNote({
       onKeyDown={(e) => {
         if (e.key.toLowerCase() === 'f' && e.shiftKey && (e.ctrlKey || e.metaKey)) { e.preventDefault(); setFocus((f) => !f); }
         // Esc in the note closes the find bar (the bar's own Esc also puts the cursor on the match).
+        else if (e.key === 'Escape' && sizing && !e.defaultPrevented) setSizing(false);
         else if (e.key === 'Escape' && find && !e.defaultPrevented && !e.target.closest?.('.find-bar')) setFind(null);
       }}>
       {readOnly && (
@@ -1134,6 +1139,9 @@ function LoadedNote({
           aria-label="Side panel" title="Side panel: outline, passage, sources and revise">
           <Icon name="layout" size={17} />
         </button>
+        <button className={`icon-btn wide-only ${sizing ? 'is-on' : ''}`} onClick={() => openSizing(!sizing)} aria-pressed={sizing} aria-label="Text size" title="Text size: larger or smaller, on this device">
+          <span className="size-text" aria-hidden="true">Aa</span>
+        </button>
         {!readOnly && (
           <button className="icon-btn wide-only" onClick={() => setFocus(true)} aria-label="Focus mode" title="Focus mode: just the text (Ctrl+Shift+F)">
             <Icon name="pen" size={16} />
@@ -1166,6 +1174,7 @@ function LoadedNote({
             !hosted && !isTemplate && device.full && { label: 'Share…', onClick: () => openShareInstead(dialog, {
               noun: 'note', onExport: exportNote, onPrint: async () => { await flush(); printHandout(dialog, note.id); } }) },
             { label: 'Find in note… (Ctrl+F)', onClick: openFind },
+            { label: 'Text size…', onClick: () => openSizing() },
             // On a phone the side panel's button is in here, to keep the bar to one row.
             phoneBar && { label: panel ? 'Close the side panel' : 'Side panel: outline, passage…', onClick: () => (panel ? setPanel(null) : openPanel(lastPanel)) },
             { label: 'Version history…', onClick: showHistory },
@@ -1215,6 +1224,7 @@ function LoadedNote({
 
       <div className="editor-body">
       <div className="editor-scroll">
+        {sizing && <TextSizeBar onClose={() => setSizing(false)} />}
         {find && editor && <FindBar editor={editor} seed={find.seed} n={find.n} onClose={() => setFind(null)} />}
         <div className={`editor-doc ${workType ? `is-work is-${workType}` : ''}`}>
           {workType === 'study' && bibleStudy && !peek && (

@@ -4,6 +4,16 @@
 // Add an entry here in every release that changes something people will notice.
 export const WHATS_NEW = [
   {
+    version: '14.6.0',
+    date: '2026-12-23',
+    title: 'Goal time, citations and text size',
+    items: [
+      'Change the goal time on your phone: in Preach or Teach, tap the minutes beside the timer. The phone remote has a Goal button too.',
+      'See your citations while you teach: each line’s sources are listed under it, with the bibliography at the end. The Citations button shows or hides them, in Preach too; while they’re hidden, tap a number to see that one.',
+      'Make note text larger or smaller: Aa at the top of a note, or Text size… in its ⋯ menu on a phone. Each device keeps its own size.',
+    ],
+  },
+  {
     version: '14.5.3',
     date: '2026-12-06',
     title: 'Shared lessons fixed',

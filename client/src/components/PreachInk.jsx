@@ -21,7 +21,7 @@ const WIDTH = { p: 0.09, h: 0.9 }; // em
 /** A block's own words (not the lists inside it, not verse text opened under it). */
 function ownText(el) {
   const copy = el.cloneNode(true);
-  copy.querySelectorAll('ol, ul, .pm-verse, .pm-slide-pin, .d-verse').forEach((x) => x.remove());
+  copy.querySelectorAll('ol, ul, .pm-verse, .pm-slide-pin, .pm-cites, .d-verse').forEach((x) => x.remove());
   return copy.textContent.replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 120);
 }
 
@@ -43,7 +43,7 @@ function blockKeys(root) {
 // 13.0: a stroke is kept beside the word under it (its letter's place in the block's own text), so when the lines
 // wrap differently (larger text, a narrower screen) the ink moves with the word. Older strokes without one keep
 // their place from the block's top.
-const SKIP = 'ol, ul, .pm-verse, .pm-slide-pin';
+const SKIP = 'ol, ul, .pm-verse, .pm-slide-pin, .pm-cites';
 function ownTextNodes(el) {
   const out = [];
   const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);

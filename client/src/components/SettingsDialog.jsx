@@ -49,6 +49,7 @@ function SampleRow() {
   );
 }
 import { noteFont, setNoteFont } from '../noteFont.js';
+import { TextSizeSteps } from './TextSize.jsx';
 
 // The full changelog is only for whoever runs the server (a hosted Selah's people see What's new), so it's loaded
 // only when opened.
@@ -141,6 +142,10 @@ export default function SettingsDialog({ theme, onTheme, cert, tree, onImported,
           ))}
         </div>
         <NoteFontRow />
+        <div className="about-row note-font-row">
+          <span className="muted">Note text size, on this device</span>
+          <div className="size-bar"><TextSizeSteps /></div>
+        </div>
 
         {device.full && (<>
         <h3>Rail</h3>

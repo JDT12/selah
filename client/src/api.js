@@ -327,7 +327,7 @@ export const api = {
   /** Sent with keepalive, so it still goes when the window is closing. */
   endSlidesLive: (noteId) => fetch(`/api/slides/live?note=${noteId}`, { method: 'DELETE', keepalive: true, headers: { 'X-Client-Id': clientId } }).catch(() => {}),
   getSlidesLive: () => request('GET', '/api/slides/live'),
-  slidesCommand: (note, cmd) => request('POST', '/api/slides/live/command', { note, cmd }),
+  slidesCommand: (note, cmd, value) => request('POST', '/api/slides/live/command', { note, cmd, value }),
   remoteQr: () => request('GET', '/api/slides/remote-qr'),
   // 11.0: the church brand and the slide media library.
   slideBrand: () => request('GET', '/api/slides/brand'),

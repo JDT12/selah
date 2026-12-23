@@ -12,6 +12,7 @@ import { stepsOf } from '../slides.js';
  * Next buttons and Blank. Everything goes through the server, so the phone only needs to reach Selah.
  * 13.0: built into the phone app too (More → Remote, `onClose`). It follows a sermon or lesson with no slides (the
  * timer and step, with Start and Pause), buzzes at five minutes left and at time, and says when the connection drops.
+ * 14.6: Goal changes the sermon's or lesson's goal time from here.
  */
 const QUIET = 50_000; // the presenting device says where it is every 20 s
 const two = (n) => String(n).padStart(2, '0');
@@ -26,6 +27,7 @@ export default function RemotePage({ onClose = null }) {
   const [down, setDown] = useState(false);
   const [heard, setHeard] = useState(Date.now());
   const cues = useRef({ note: null, warn: false, time: false });
+  const [goalOpen, setGoalOpen] = useState(false);
   const [deck, setDeck] = useState(null);
   const [error, setError] = useState(null);
   const [now, setNow] = useState(Date.now());
@@ -73,9 +75,9 @@ export default function RemotePage({ onClose = null }) {
     return () => { document.removeEventListener('visibilitychange', take); lock?.release().catch(() => {}); };
   }, [load]);
 
-  const send = async (cmd) => {
+  const send = async (cmd, value) => {
     buzz('tap');
-    try { await api.slidesCommand(note, cmd); setDown(false); } catch (e) { if (e.status === 409) setLive(null); else if (!e.status) setDown(true); else setError(e.message); }
+    try { await api.slidesCommand(note, cmd, value); setDown(false); } catch (e) { if (e.status === 409) setLive(null); else if (!e.status) setDown(true); else setError(e.message); }
   };
 
   // A buzz at five minutes left and another at time (once each, while the timer runs).
@@ -84,6 +86,9 @@ export default function RemotePage({ onClose = null }) {
   useEffect(() => {
     const c = cues.current;
     if (c.note !== note) { cues.current = { note, warn: leftNow != null && leftNow <= 5 * 60_000, time: leftNow != null && leftNow <= 0 }; return; }
+    // A longer goal: the cues it has yet to reach come again.
+    if (leftNow == null || leftNow > 5 * 60_000) c.warn = false;
+    if (leftNow == null || leftNow > 0) c.time = false;
     if (leftNow == null || !tm.start) return;
     if (!c.warn && leftNow <= 5 * 60_000 && leftNow > 0) { c.warn = true; buzz('warn'); }
     if (!c.time && leftNow <= 0) { c.time = c.warn = true; buzz('time'); }
@@ -126,7 +131,23 @@ export default function RemotePage({ onClose = null }) {
           {left == null ? clock(elapsed) : left > 0 ? clock(left) : `+${clock(-left)}`}{!t.start && <small> paused</small>}
         </span>
         {live.part && <span className="remote-part">{live.part}</span>}
+        {live.mode !== 'present' && (
+          <button type="button" className={`remote-goal-btn ${goalOpen ? 'is-open' : ''}`} onClick={() => setGoalOpen(!goalOpen)} aria-expanded={goalOpen}>{t.goal ? `Goal: ${t.goal} min` : 'Set a goal'}</button>
+        )}
       </header>
+      {live.mode !== 'present' && goalOpen && (
+        <div className="remote-goal" role="group" aria-label="Goal time">
+          <div className="remote-goal-step">
+            <button type="button" onClick={() => send('goal', Math.max(1, (t.goal ?? 30) - 5))} disabled={!t.goal || t.goal <= 1} aria-label="5 minutes less">−5</button>
+            <strong>{t.goal ? `${t.goal} min` : 'No goal'}</strong>
+            <button type="button" onClick={() => send('goal', Math.min(240, (t.goal ?? 25) + 5))} aria-label="5 minutes more">+5</button>
+          </div>
+          <div className="remote-goal-presets">
+            {[20, 25, 30, 35, 40, 45, 60].map((m) => <button key={m} type="button" className={m === t.goal ? 'is-on' : ''} onClick={() => send('goal', m)}>{m}</button>)}
+            <button type="button" onClick={() => send('goal', 0)} disabled={!t.goal}>None</button>
+          </div>
+        </div>
+      )}
       {!live.count && (
         <div className="remote-clock">
           <span className={`remote-big-time ${left != null && left <= 0 ? 'is-over' : left != null && left < 5 * 60_000 ? 'is-near' : ''}`}>{left == null ? clock(elapsed) : left > 0 ? clock(left) : `+${clock(-left)}`}</span>

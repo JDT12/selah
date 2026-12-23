@@ -209,13 +209,14 @@ export default async function slideRoutes(app) {
     return { ok: true };
   });
 
-  // Body: { note, cmd: 'next' | 'prev' | 'black' | 'timer' }: a remote's button, for the window presenting that note.
+  // Body: { note, cmd: 'next' | 'prev' | 'black' | 'timer' | 'goal', value }: a remote's button, for the window
+  // presenting that note. A goal's value is its minutes (0 for no goal).
   app.post('/api/slides/live/command', async (req) => {
     const note = intParam(req.body?.note);
     const cmd = req.body?.cmd;
-    if (!['next', 'prev', 'black', 'timer'].includes(cmd)) throw httpError(400, 'Unknown command');
+    if (!['next', 'prev', 'black', 'timer', 'goal'].includes(cmd)) throw httpError(400, 'Unknown command');
     if (!current() || current().note !== note) throw httpError(409, 'That isn’t being presented now');
-    broadcast({ slides: 'cmd', note, cmd });
+    broadcast({ slides: 'cmd', note, cmd, ...(cmd === 'goal' ? { value: num(req.body.value, 240) } : {}) });
     return { ok: true };
   });
 
