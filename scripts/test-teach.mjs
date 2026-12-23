@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Tests 14.6 (npm run test:teach): a throwaway Selah with a lesson and a sermon that cite sources. In Chromium: Teach
 // on a phone (the goal time, the citations shown, hidden and tapped open), the phone remote's goal, ink keeping its
-// place beside a cited line, Preach's defaults, and the text size of an ordinary note. Needs a built client.
+// place beside a cited line, Preach's defaults, names for citations on slides (new decks, older ones and
+// studies), and the text size of an ordinary note. Needs a built client.
 import { spawn, execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
@@ -67,6 +68,9 @@ try {
   await api('POST', `/api/studies/${study.id}/items`, items).catch(() => api('POST', `/api/studies/${study.id}/items`, { items }));
   const plain = await api('POST', '/api/notes', { notebook_id: nb, title: 'An ordinary note', html: `<h2>A heading</h2><p>Ordinary words${cite('t:stott', '12', 'Stott 1979, 12')}.</p><table><tbody><tr><td><p>Cell</p></td></tr></tbody></table>` });
   const sermon = await api('POST', '/api/sermons', { title: 'By grace', passage: 'Ephesians 2:8-9', html: `<h1>Introduction</h1><p>A door stood open${cite('t:stott', '90', 'Stott 1979, 90')}.</p><h1>Conclusion</h1><p>Come in.</p>` });
+  // A Bible study has no deck: it's presented from the note itself.
+  const studied = await api('POST', '/api/notes', { notebook_id: nb, title: 'A study', html: `<h2>Grace</h2><p>Studied words${cite('t:stott', '12', 'Stott 1979, 12')}.</p>` });
+  await api('POST', `/api/notes/${studied.id}/bible-study`);
   // Ink written beside the cited line before 14.6: its line is known by its words, the short label among them.
   await api('PUT', `/api/notes/${lesson.id}/ink`, { strokes: [{ k: 'grace comes firststott 1979, 83#1', t: 'p', c: 'red', w: 0.09, o: 2, pts: [{ x: 0, y: 1, p: 0.5 }, { x: 3, y: 1, p: 0.5 }] }] });
 
@@ -87,7 +91,7 @@ try {
   };
   const shot = async (page, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); } };
   // Asked again until it's the note on show: a page still loading misses the first.
-  const titles = { [lesson.id]: 'Saved by grace', [plain.id]: 'An ordinary note', [sermon.note_id]: 'By grace' };
+  const titles = { [lesson.id]: 'Saved by grace', [plain.id]: 'An ordinary note', [sermon.note_id]: 'By grace', [studied.id]: 'A study' };
   const openNote = (page, id) => until(async () => {
     await page.evaluate((n) => window.dispatchEvent(new CustomEvent('noteapp:open-note', { detail: n })), id);
     return until(async () => (await page.locator('.note-title').first().inputValue({ timeout: 300 })) === titles[id] && (await page.locator('.note-body').count()) > 0, 1200);
@@ -195,6 +199,61 @@ try {
   await wide.locator('label, button', { hasText: 'Not yet, just leave' }).first().click().catch(() => {});
   await wide.locator('.modal button', { hasText: /^OK$/ }).click().catch(() => {});
   await until(async () => !(await wide.locator('.preach').count()), 3000);
+
+  section('Slides: a citation is who said it, by full name');
+  const deckOf = async (id) => (await api('GET', `/api/notes/${id}/slides`)).deck;
+  const wordsOf = (d) => d.slides.map((s) => [s.title, s.text, s.answer, ...(s.points ?? []).map((p) => p.text)].filter(Boolean).join(' / ')).join('\n');
+  const isNamed = (t) => /Grace comes first \(John Stott\)/.test(t) && /mean by gift\? \(John Stott\)/.test(t) && !/19\d\d|20\d\d/.test(t);
+  const deck = await deckOf(lesson.id);
+  check('a new deck has names, with no year or page', isNamed(wordsOf(deck)), wordsOf(deck));
+  check('each slide still knows its place in the note', deck.slides.find((s) => s.type === 'question').anchor === 'What does Paul mean by gift?Stott 1979, 84');
+  // The deck as 14.6 made it, with one title changed by hand and speaker notes.
+  const older = structuredClone(deck);
+  const point = older.slides.find((s) => /^Grace comes first/.test(s.title));
+  const asked = older.slides.find((s) => s.type === 'question');
+  point.gen.title = 'Grace comes firstStott 1979, 83';
+  Object.assign(point, { title: 'Grace first! Stott 1979, 83', notes: 'Slow down here' });
+  asked.gen.title = 'What does Paul mean by gift?Stott 1979, 84';
+  asked.title = asked.gen.title;
+  await api('PUT', `/api/notes/${lesson.id}/slides`, { deck: older });
+  await wide.reload();
+  await openNote(wide, lesson.id);
+  await act(wide, 'Slides…');
+  await until(() => wide.locator('.se-dialog .se-panel').isVisible());
+  check('an older deck gets names when it opens', await until(async () => { const t = wordsOf(await deckOf(lesson.id)); return /mean by gift\? \(John Stott\)/.test(t) && !/1979/.test(t); }), wordsOf(await deckOf(lesson.id)));
+  const kept = (await deckOf(lesson.id)).slides.find((s) => s.id === point.id);
+  check('your own words and speaker notes stay', kept.title === 'Grace first! (John Stott)' && kept.notes === 'Slow down here', JSON.stringify(kept));
+  await wide.waitForTimeout(500);
+  check('and nothing is said to have changed in the note', !(await wide.locator('.se-banner, .se-flag').count()), await wide.locator('.se-banner').innerText().catch(() => ''));
+  await wide.locator('.se-dialog [class*="se-"]', { hasText: 'mean by gift?' }).last().click().catch(() => {});
+  await shot(wide, 'slides-names');
+  const places = await wide.locator('.se-dialog select option').allTextContents();
+  check('the places in the note to choose from read the same way', places.some((t) => /gift\? \(John Stott\)/.test(t)) && !places.some((t) => /1979/.test(t)), places.join(' | '));
+  await wide.locator('.se-dialog .sb-header button[aria-label="Close"]').click();
+  // Out of reach: shown by the short label's name for now, but not kept that way.
+  await api('PUT', `/api/notes/${lesson.id}/slides`, { deck: older });
+  await wide.route('**/api/sources*', (r) => r.abort());
+  await wide.reload();
+  await openNote(wide, lesson.id);
+  await act(wide, 'Slides…');
+  await until(() => wide.locator('.se-dialog .se-panel').isVisible());
+  await wide.waitForTimeout(1200);
+  check('a deck isn’t changed while the names can’t be read', /1979/.test(wordsOf(await deckOf(lesson.id))));
+  await wide.locator('.se-dialog .sb-header button[aria-label="Close"]').click();
+  await wide.unroute('**/api/sources*');
+  await wide.reload();
+  await openNote(wide, lesson.id);
+  await act(wide, /^Teach$/);
+  check('Teach gives an older deck names too', await until(async () => !/1979/.test(wordsOf(await deckOf(lesson.id)))));
+  await wide.keyboard.press('Escape');
+  await wide.locator('label, button', { hasText: 'Not yet, just leave' }).first().click({ timeout: 2000 }).catch(() => {});
+  await wide.locator('.modal button', { hasText: /^OK$/ }).click({ timeout: 2000 }).catch(() => {});
+  await until(async () => !(await wide.locator('.preach').count()), 3000);
+  await openNote(wide, studied.id);
+  await act(wide, /^Present$/);
+  check('so does a study when it’s presented', await until(async () => { const t = await wide.locator('.present-slide').innerText(); if (/Studied words/.test(t)) return /Studied words \(John Stott\)\./.test(t); await wide.keyboard.press('ArrowRight'); return false; }), await wide.locator('.present-slide').innerText().catch(() => 'none'));
+  await wide.keyboard.press('Escape');
+  await until(async () => !(await wide.locator('.present').count()), 3000);
 
   section('An author–date style, and the sources out of reach');
   await api('PUT', '/api/prefs/citationStyle', { value: 'apa' });

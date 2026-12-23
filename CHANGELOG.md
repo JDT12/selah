@@ -4,6 +4,18 @@ All notable changes to Note App are recorded here, newest first.
 
 ## [Unreleased]
 
+## [14.6.1] - 2026-12-23
+
+- **Citations on slides are the author's full name.** A slide made from a line with a citation had its short label run
+  onto the words ("…mean by gift?Stott 1979, 84"). It now has only who said it: "…mean by gift? (John Stott)". Two
+  authors are joined with "and", more than three are "et al."; a source with no author or editor goes by its title. A
+  name already in the line isn't repeated, and a plain footnote is left off. The same goes for the PowerPoint download,
+  the slides kept offline, and presenting a study note. Decks from 14.6 or earlier change when they're next opened,
+  keeping your own wording and speaker notes; a deck isn't changed while the sources can't be read.
+- **Fixed: building the server image could fail now and then** (exit 141) after rclone was installed.
+  `install-rclone.sh` cut its version output short with `| head -1`, which `pipefail` counted as a failure when the
+  timing was unlucky (11 of 300 tries). `install-caddy.sh --dns cloudflare` could reject a good build the same way.
+
 ## [14.6.0] - 2026-12-23
 
 - **Fixed: the goal time couldn't be changed on a phone.** Preach and Teach hid the goal beside the timer under 1000

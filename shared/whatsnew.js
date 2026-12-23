@@ -4,6 +4,14 @@
 // Add an entry here in every release that changes something people will notice.
 export const WHATS_NEW = [
   {
+    version: '14.6.1',
+    date: '2026-12-23',
+    title: 'Names on your slides',
+    items: [
+      'A citation on a slide now shows just the author’s full name, such as (John Stott), instead of a short label with the year and page. Slides you already have change the next time you open, present or teach them.',
+    ],
+  },
+  {
     version: '14.6.0',
     date: '2026-12-23',
     title: 'Goal time, citations and text size',

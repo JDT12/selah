@@ -4,10 +4,11 @@ import Icon from './Icon.jsx';
 import { api } from '../api.js';
 import { Menu, useDialog } from './Dialogs.jsx';
 import {
-  SLIDE_TYPES, anchorChoices, blankSlide, deckKind, dismissKey, insertMade, keepSlide, newDeck, outlineSlides, passageKey, reconcile, slideId, typeLabel, updateSlide,
+  SLIDE_TYPES, anchorChoices, blankSlide, deckKind, dismissKey, insertMade, keepSlide, nameCited, newDeck, outlineSlides, passageKey, reconcile, slideId, typeLabel, updateSlide,
 } from '../slides.js';
 import { SlideView, deckSaved, openSlidesWindow, usePassages } from './SlideView.jsx';
 import { deckSource, presentNote } from './PresentMode.jsx';
+import { loadCited } from '../citations/names.js';
 import { useBible } from './TranslationPicker.jsx';
 import { ART, FONT_PAIRS, THEMES, namedPalette } from '../../../shared/slideThemes.js';
 import { deckLook, useBrand } from '../slideLook.js';
@@ -83,12 +84,13 @@ export default function SlidesEditor({ noteId, kind, source, onPresent }) {
     let live = true;
     (async () => {
       try {
-        const [r, note] = await Promise.all([api.slides(noteId), api.getNote(noteId)]);
+        const [r, note, known] = await Promise.all([api.slides(noteId), api.getNote(noteId), loadCited(source.html)]);
         if (!live) return;
         setImages((note.attachments ?? []).filter((a) => a.mime.startsWith('image/')));
-        let d = r.deck;
-        if (!d) {
-          d = newDeck(kind, source);
+        // A deck from 14.6 or earlier gets names for its citations.
+        let d = r.deck && known ? nameCited(r.deck, source) : r.deck;
+        if (d !== r.deck || !d) {
+          d ??= newDeck(kind, source);
           await api.saveSlides(noteId, d);
           deckSaved(noteId);
         }
@@ -101,7 +103,10 @@ export default function SlidesEditor({ noteId, kind, source, onPresent }) {
     return () => { live = false; };
   }, [noteId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const made = useMemo(() => outlineSlides(deck?.kind ?? kind, source), [deck?.kind, kind, source]);
+  // A citation added while the editor is open: its source is fetched, then the outline's slides are made again.
+  const [cited, setCited] = useState(0);
+  useEffect(() => { let live = true; loadCited(source.html).then(() => { if (live) setCited((n) => n + 1); }); return () => { live = false; }; }, [source.html]);
+  const made = useMemo(() => outlineSlides(deck?.kind ?? kind, source), [deck?.kind, kind, source, cited]); // eslint-disable-line react-hooks/exhaustive-deps
   const rec = useMemo(() => (deck ? reconcile(deck, made) : { changed: {}, gone: [], fresh: [] }), [deck, made]);
   const choices = useMemo(() => anchorChoices(source.html), [source.html]);
 

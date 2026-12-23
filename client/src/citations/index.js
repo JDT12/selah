@@ -18,6 +18,8 @@ async function getSources(ids) {
   if (missing.length) for (const s of await api.sources(missing)) cache.set(s.id, s);
   return Object.fromEntries(ids.filter((id) => cache.has(id)).map((id) => [id, cache.get(id)]));
 }
+/** Sources by id, fetched if they aren't at hand (cachedSource has them after). */
+export const loadSources = getSources;
 /** After "refresh sources", forget everything so notes re-read the new data. */
 export const forgetSources = () => cache.clear();
 

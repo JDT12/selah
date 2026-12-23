@@ -1,6 +1,7 @@
 import { parseLesson, section, linesText, firstSentence } from './lesson.js';
 import { parseSermon, joinStatement } from './sermon.js';
 import { isSermonHtml } from './sermonBoard.js';
+import { relabel, setAside, withLabels, withNames } from './citations/names.js';
 
 /**
  * Slide decks for lessons and sermons (kept by server/slides.js). A deck starts from the note's outline: for a lesson
@@ -9,6 +10,8 @@ import { isSermonHtml } from './sermonBoard.js';
  * remember where they came from (`src`) and what they were made from (`gen`); when the note's outline changes, the
  * editor offers the change instead of making it (`reconcile`). Every slide can carry an `anchor`: the text of the
  * place in the note that brings it up while you preach or teach ('^' is the top of the note).
+ *
+ * A citation in the note is on its slide as who said it, by full name (citations/names.js).
  *
  * Slide text is plain text with **bold**, *italics* and "- " bullet lines (`md`).
  */
@@ -167,7 +170,8 @@ function fromLesson(title, html, passage) {
   }
   const took = section(m, 'took');
   const tookText = took?.field?.text?.trim();
-  if (tookText) out.push(make('took', { type: 'point', title: 'This Week', text: firstSentence(tookText), anchor: took.title }));
+  // A citation after the full stop belongs to its sentence.
+  if (tookText) out.push(make('took', { type: 'point', title: 'This Week', text: /^[\s\S]*?[.!?][\ue000-\uf770]+(?=\s|$)/.exec(firstSentence(tookText))?.[0] ?? firstSentence(tookText), anchor: took.title }));
   return out;
 }
 
@@ -188,9 +192,55 @@ function fromSermon(title, html, passage) {
   return out;
 }
 
-/** The slides the note's outline makes now. */
-export function outlineSlides(kind, { title, html, passage }) {
-  return kind === 'sermon' ? fromSermon(title, html, passage) : fromLesson(title, html, passage);
+const fromOutline = (kind, { title, html, passage }) => (kind === 'sermon' ? fromSermon(title, html, passage) : fromLesson(title, html, passage));
+
+/** The slides the note's outline makes now. The sources it cites should be loaded first (loadCited). */
+export function outlineSlides(kind, source) {
+  const { html, cites } = setAside(source.html);
+  const made = fromOutline(kind, { ...source, html });
+  if (!cites.length) return made;
+  return made.map((s) => {
+    const names = (t) => (t ? withNames(t, cites) : t);
+    // An anchor is a place in the note, whose own text has the labels.
+    const place = (t) => { const own = withLabels(t ?? '', cites); return own === t ? t : short(own, s.src === 'division' ? 120 : 80); };
+    const next = { ...s, title: names(s.title), text: names(s.text), anchor: place(s.anchor) };
+    if (s.ref) next.ref = withNames(s.ref, cites.map((c) => ({ ...c, names: [] })));
+    if (s.answer) next.answer = s.answer.split('\n').map(names).join('\n');
+    if (s.points) next.points = s.points.map((p) => ({ ...p, text: names(p.text), anchor: place(p.anchor) }));
+    return { ...next, gen: gen(next) };
+  });
+}
+
+/**
+ * A deck from 14.6 or earlier has its citations' short labels in its words ("…gift?Stott 1979, 83"): the same deck with
+ * names instead. What you wrote on a slide yourself stays, and the outline isn't offered again for it. Returns the
+ * deck it was given when there's nothing to change.
+ */
+export function nameCited(deck, source) {
+  const { cites } = setAside(source.html);
+  if (!cites.length || !deck?.slides?.length) return deck;
+  const was = fromOutline(deck.kind, source);
+  const now = outlineSlides(deck.kind, source);
+  const paired = was.length === now.length && was.every((w, i) => w.src === now[i].src);
+  const swap = (t) => (t ? relabel(t, cites) : t);
+  const slides = deck.slides.map((s) => {
+    const i = paired && s.gen ? was.findIndex((w) => w.src === s.src && sig(w.gen) === sig(s.gen)) : -1;
+    // A field as the outline made it becomes what the outline makes now; one you changed only has its label swapped.
+    const field = (k) => (i >= 0 && s[k] === was[i].gen[k] ? now[i].gen[k] : swap(s[k]));
+    const next = { ...s, title: field('title'), text: field('text') };
+    if (s.answer !== undefined) next.answer = field('answer');
+    if (s.points) {
+      next.points = s.points.map((p, j) => ({ ...p, text: i >= 0 && p.text === was[i].gen.points[j]?.[1] ? now[i].gen.points[j][1] : swap(p.text) }));
+    }
+    if (s.gen) {
+      next.gen = i >= 0 ? now[i].gen
+        : { ...s.gen, title: swap(s.gen.title), text: swap(s.gen.text), answer: swap(s.gen.answer), points: (s.gen.points ?? []).map(([level, text]) => [level, swap(text)]) };
+    }
+    return next;
+  });
+  const dismissed = deck.dismissed?.map((d) => { const i = paired ? was.findIndex((w) => dismissKey(w) === d) : -1; return i >= 0 ? dismissKey(now[i]) : d; });
+  const next = { ...deck, slides, ...(dismissed ? { dismissed } : {}) };
+  return JSON.stringify(next) === JSON.stringify(deck) ? deck : next;
 }
 
 /** A new deck from the note. */
@@ -265,16 +315,18 @@ export function blankSlide(type) {
 
 /** Places in a note a slide can be tied to: headings, list items and paragraphs, as { text, label, depth }. */
 export function anchorChoices(html) {
-  const body = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html').body;
+  const { html: aside, cites } = setAside(html);
+  const body = new DOMParser().parseFromString(`<body>${aside}</body>`, 'text/html').body;
   const out = [];
   const seen = new Set();
   for (const el of body.querySelectorAll('h1, h2, h3, li, p')) {
     if (el.tagName === 'P' && el.closest('li')) continue;
     const own = el.tagName === 'LI' ? [...el.childNodes].filter((n) => !(n.nodeType === 1 && /^(UL|OL)$/.test(n.tagName))).map((n) => n.textContent).join(' ') : el.textContent;
-    const text = short(own, 80);
+    const text = short(withLabels(own, cites), 80);
     if (!text || seen.has(text)) continue;
     seen.add(text);
-    out.push({ text, tag: el.tagName.toLowerCase(), label: text.length > 70 ? `${text.slice(0, 70)}…` : text });
+    const label = short(withNames(own, cites), 80);
+    out.push({ text, tag: el.tagName.toLowerCase(), label: label.length > 70 ? `${label.slice(0, 70)}…` : label });
   }
   return out;
 }

@@ -14,7 +14,10 @@ case "$(uname -m)" in
   *) echo "Unsupported architecture: $(uname -m)" >&2; exit 1 ;;
 esac
 DEST="$HOME/.local/bin"
-if [[ -x "$DEST/rclone" ]] && "$DEST/rclone" version 2>/dev/null | head -1 | grep -q "v$VERSION\$"; then
+# The first line of "rclone version". Read whole, not through "| head -1": rclone writes line by line, and when head
+# closed the pipe first, pipefail stopped the script now and then (exit 141) though rclone was installed.
+rclone_version() { local v; v="$("$DEST/rclone" version)" && echo "${v%%$'\n'*}"; }
+if [[ -x "$DEST/rclone" && "$(rclone_version 2>/dev/null)" == *"v$VERSION" ]]; then
   echo "rclone v$VERSION is already installed in $DEST"
   exit 0
 fi
@@ -31,5 +34,5 @@ else
 fi
 mkdir -p "$DEST"
 install -m 755 "$TMP/$NAME/rclone" "$DEST/rclone"
-"$DEST/rclone" version | head -1
+rclone_version
 echo "Installed to $DEST/rclone"

@@ -2,12 +2,13 @@ import { api } from './api.js';
 import { bibleConnected, biblePassage, passageCardHtml } from './esv.js';
 import { deliveryHtml, isSermonHtml } from './sermonBoard.js';
 import { preachHtml } from './components/PreachMode.jsx';
-import { deckKind, md, newDeck, passagePages, slideTr } from './slides.js';
+import { deckKind, md, nameCited, newDeck, passagePages, slideTr } from './slides.js';
+import { hasCitations } from './citations/names.js';
 import { deckSource } from './components/PresentMode.jsx';
 
 const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 // Bumped when what's saved changes shape, so everything saved before is built again.
-const FORMAT = 3;
+const FORMAT = 4;
 import { deckLook, loadBrand } from './slideLook.js';
 
 /**
@@ -108,6 +109,8 @@ async function slidesOf(deck, passage, budget) {
 async function packetOf(row, old, ctx) {
   const [note, slides] = await Promise.all([api.getNote(row.note_id), api.slides(row.note_id).catch(() => null)]);
   let deck = slides?.deck?.slides?.length ? slides.deck : null;
+  // A deck from 14.6 or earlier has names for its citations here too (saved when it's next opened).
+  if (deck && hasCitations(note.html)) deck = await deckSource(note, row.kind === 'sermon' ? { passage: row.passage } : null).then((source) => nameCited(deck, source)).catch(() => deck);
   // Slides never opened yet: made from the outline here as Preach would (not saved; Preach saves them when it opens).
   if (!slides?.deck) {
     const sermonRow = row.kind === 'sermon' ? await api.noteSermon(row.note_id).catch(() => null) : null;

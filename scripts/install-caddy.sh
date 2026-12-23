@@ -34,7 +34,8 @@ case "$(uname -m)" in
 esac
 DEST="$HOME/.local/bin"
 have_version() { [[ -x "$DEST/caddy" ]] && "$DEST/caddy" version 2>/dev/null | grep -q "^v$VERSION "; }
-have_cloudflare() { "$DEST/caddy" list-modules 2>/dev/null | grep -qx 'dns.providers.cloudflare'; }
+# Not grep -q: it stops reading at the match, and with pipefail caddy's cut-off output would count as a failure.
+have_cloudflare() { "$DEST/caddy" list-modules 2>/dev/null | grep -x 'dns.providers.cloudflare' >/dev/null; }
 
 if have_version && { [[ -z "$DNS" ]] || have_cloudflare; }; then
   echo "Caddy v$VERSION${DNS:+ with the $DNS DNS module} is already installed in $DEST"

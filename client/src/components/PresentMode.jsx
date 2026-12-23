@@ -3,7 +3,8 @@ import Icon from './Icon.jsx';
 import { api } from '../api.js';
 import { bibleConnected, biblePassage } from '../esv.js';
 import { findReferences } from '../../../shared/scripture.js';
-import { deckKind, newDeck } from '../slides.js';
+import { deckKind, nameCited, newDeck } from '../slides.js';
+import { hasCitations, loadCited, namedHtml } from '../citations/names.js';
 import { lessonPassage, parseLesson } from '../lesson.js';
 import { Presenter } from './SlideShow.jsx';
 import { deckSaved } from './SlideView.jsx';
@@ -205,8 +206,9 @@ function Present({ note, close }) {
   );
 }
 
-/** What a lesson or sermon's new deck starts from: the note, with the sermon's or the session's passage. */
+/** What a lesson or sermon's new deck starts from: the note (its sources loaded), with the sermon's or the session's passage. */
 export async function deckSource(note, sermon) {
+  await loadCited(note.html);
   if (sermon) return { title: note.title, html: note.html, passage: sermon.passage ?? '' };
   const l = await api.lesson(note.id).catch(() => null);
   return { title: note.title, html: note.html, passage: lessonPassage({ ref: l?.item?.ref, model: parseLesson(note.html), title: note.title }) };
@@ -215,7 +217,15 @@ export async function deckSource(note, sermon) {
 /** A lesson or sermon's deck, made from its outline the first time; null for a plain note. */
 export async function ensureDeck(note) {
   const [sermon, found] = await Promise.all([api.noteSermon(note.id).catch(() => null), api.slides(note.id)]);
-  if (found.deck) return found.deck;
+  if (found.deck) {
+    if (!hasCitations(note.html)) return found.deck;
+    // A deck from 14.6 or earlier: names for its citations. Kept, so the slides window and the remote show them too.
+    // Not while the names can't be fetched.
+    const known = await loadCited(note.html);
+    const deck = nameCited(found.deck, await deckSource(note, sermon));
+    if (known && deck !== found.deck) await api.saveSlides(note.id, deck).then(() => deckSaved(note.id)).catch(() => {});
+    return deck;
+  }
   const kind = deckKind(note.html, { sermon });
   if (!kind) return null;
   const deck = newDeck(kind, await deckSource(note, sermon));
@@ -230,7 +240,10 @@ export async function presentNote(dialog, noteId) {
     const note = await api.getNote(noteId);
     const deck = await ensureDeck(note);
     if (deck?.slides?.length) await dialog.open((close) => <Presenter note={note} deck={deck} close={close} />, { dismissable: false });
-    else await dialog.open((close) => <Present note={note} close={close} />);
+    else {
+      await loadCited(note.html);
+      await dialog.open((close) => <Present note={{ ...note, html: namedHtml(note.html) }} close={close} />);
+    }
   } catch (e) {
     dialog.toast(e.message, 'error');
   }
